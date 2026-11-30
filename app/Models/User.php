@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Passport\Contracts\OAuthenticatable;
+use Laravel\Passport\HasApiTokens;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Activitylog\LogOptions;
@@ -21,10 +23,15 @@ use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'password', 'entreprise_id', 'ville_id', 'site_id', 'couvre_toutes_les_villes', 'telephone', 'est_actif', 'doit_changer_mot_de_passe', 'email_verified_at', 'photo_chemin', 'cree_par_id', 'est_fondateur', 'habilitations'])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements OAuthenticatable
 {
+    /*
+     * `HasApiTokens` (Passport, 30/11) : le connecteur MCP de claude.ai s'authentifie par OAuth, et le
+     * garde de Passport attache au compte le jeton d'accès qu'il a lu (`tokenCan('mcp:use')`). Rien
+     * d'autre ne s'en sert : la connexion à l'application reste celle de Fortify.
+     */
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, LogsActivity, Notifiable;
+    use HasApiTokens, HasFactory, HasRoles, LogsActivity, Notifiable;
 
     /**
      * L'adresse e-mail, débarrassée des caractères invisibles — 12/10.

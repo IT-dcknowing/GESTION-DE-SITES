@@ -121,6 +121,23 @@ final class HabilitationsDActions
                 ],
             ],
         ],
+        /*
+         * Le connecteur MCP — 30/11 : « brancher Claude sur GESTION-DE-SITES ». Le gérant l'a au départ,
+         * et lui seul : un jeton ouvre à un outil extérieur tout ce que le compte lit. Le Super admin
+         * l'accorde à un rôle ou à un compte, entreprise par entreprise (page Intelligence artificielle,
+         * section MCP), et doit en plus avoir activé le connecteur pour l'entreprise. Les outils
+         * revérifient ensuite chacun l'habilitation de ce qu'ils lisent (`rapport.voir`,
+         * `comptabilite.voir`…) : `utiliser` ouvre la porte, pas les pièces.
+         */
+        'mcp' => [
+            'libelle' => 'Connecteur MCP — Claude branché sur l\'application',
+            'actions' => [
+                'utiliser' => [
+                    'libelle' => 'Créer son jeton et interroger l\'application depuis Claude (lecture seule, dans son périmètre)',
+                    'defaut' => ['gerant'],
+                ],
+            ],
+        ],
         'pieces_fournisseurs' => [
             'libelle' => 'Pièces fournisseurs — charges fournisseurs',
             'actions' => [

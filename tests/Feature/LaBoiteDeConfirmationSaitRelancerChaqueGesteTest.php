@@ -102,11 +102,15 @@ class LaBoiteDeConfirmationSaitRelancerChaqueGesteTest extends TestCase
             'Modules/Import/resources/views/import/lot.blade.php' => 1,
             // Vider une partie, vider toute une entreprise, la supprimer — les deux derniers
             // passaient par la boîte du navigateur (`wire:confirm`) jusqu'au 25/11.
+            // Connecteur MCP (30/11) : fermer celui d'une entreprise, révoquer un jeton, couper une connexion OAuth.
+            'Modules/SuperAdmin/resources/views/superadmin/configuration-ia.blade.php' => 3,
             'Modules/SuperAdmin/resources/views/superadmin/maintenance.blade.php' => 3,
             'Modules/Superviseur/resources/views/pilotage/acces-creer.blade.php' => 3,
             // Annuler une correspondance retire une facture au chiffre d'un commercial.
             'Modules/Superviseur/resources/views/pilotage/correspondances-suivi.blade.php' => 1,
             'Modules/Superviseur/resources/views/pilotage/correspondances.blade.php' => 1,
+            // Liaison MCP (30/11) : révoquer son jeton, retirer une autorisation OAuth.
+            'Modules/Superviseur/resources/views/pilotage/liaison-mcp.blade.php' => 2,
             // « Revenir à l'état du système » retire l'analyse de l'IA ; `wire:confirm` jusqu'au 25/11.
             'Modules/Superviseur/resources/views/pilotage/rapport.blade.php' => 1,
         ], $parFichier, implode("\n", [

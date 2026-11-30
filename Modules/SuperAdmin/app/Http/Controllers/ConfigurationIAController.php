@@ -35,6 +35,14 @@ class ConfigurationIAController extends Controller
         'comptabilite.imputer_ia' => 'IA d\'imputation comptable',
     ];
 
+    /**
+     * Le connecteur MCP (30/11) s'accorde de la même façon, mais dans sa propre section : brancher
+     * Claude de l'extérieur n'est pas un usage de l'IA payé par la plateforme.
+     */
+    public const GESTES_MCP = [
+        'mcp.utiliser' => 'Connecteur MCP (Claude)',
+    ];
+
     public function store(Request $request): RedirectResponse
     {
         $this->garder($request);
@@ -205,7 +213,7 @@ class ConfigurationIAController extends Controller
             'role' => ['nullable', 'required_if:beneficiaire,role', 'string', 'max:60'],
             'compte' => ['nullable', 'required_if:beneficiaire,compte', 'integer'],
             'gestes' => ['required', 'array', 'min:1'],
-            'gestes.*' => ['string', 'in:'.implode(',', array_keys(self::GESTES_IA))],
+            'gestes.*' => ['string', 'in:'.implode(',', array_keys(self::gestes()))],
             'sens' => ['required', 'in:accorder,retirer'],
         ], [
             'gestes.required' => 'Cochez au moins un usage de l\'IA.',
@@ -220,7 +228,7 @@ class ConfigurationIAController extends Controller
             return back()->withErrors(['entreprise_id' => 'Cette entreprise n\'existe pas.']);
         }
 
-        $retour = redirect()->to(route('super-admin.ia.configuration', ['entreprise' => $entreprise->id]).'#habilitations-ia');
+        $retour = redirect()->to(route('super-admin.ia.configuration', ['entreprise' => $entreprise->id]).self::ancre($request));
         $colonne = SchemaDisponible::colonne('habilitations_actions', 'entreprise_id');
         $accorder = $data['sens'] === 'accorder';
 
@@ -254,7 +262,7 @@ class ConfigurationIAController extends Controller
                 $defaut = HabilitationsDActions::DOMAINES[$domaine]['actions'][$action]['defaut'];
 
                 if (! $accorder && $role === HabilitationsDActions::INAMOVIBLE && in_array($role, $defaut, true)) {
-                    return $retour->withErrors(['role' => 'Le gérant répond de l\'entreprise : « '.self::GESTES_IA[$geste].' » ne lui est pas retiré.']);
+                    return $retour->withErrors(['role' => 'Le gérant répond de l\'entreprise : « '.self::gestes()[$geste].' » ne lui est pas retiré.']);
                 }
 
                 $cle = ['domaine' => $domaine, 'action' => $action, 'role' => $role, 'user_id' => null, 'entreprise_id' => $entreprise->id];
@@ -292,7 +300,7 @@ class ConfigurationIAController extends Controller
 
         HabilitationsDActions::oublier();
 
-        return $retour->with('success', 'Habilitations de l\'IA enregistrées pour '.$entreprise->nom.'.');
+        return $retour->with('success', ($request->input('section') === 'mcp' ? 'Habilitations du connecteur MCP' : 'Habilitations de l\'IA').' enregistrées pour '.$entreprise->nom.'.');
     }
 
     /** Efface une ligne d'habilitation d'IA : le rôle ou le compte revient à la règle commune. */
@@ -304,7 +312,7 @@ class ConfigurationIAController extends Controller
         $ligne = HabilitationAction::query()->find($id);
 
         // Seuls les gestes d'IA s'effacent d'ici : le reste a sa section dans la Maintenance.
-        abort_unless($ligne !== null && array_key_exists($ligne->domaine.'.'.$ligne->action, self::GESTES_IA), 404);
+        abort_unless($ligne !== null && array_key_exists($ligne->domaine.'.'.$ligne->action, self::gestes()), 404);
 
         activity()->performedOn($ligne)->causedBy($moi)
             ->withProperties($ligne->only(['domaine', 'action', 'role', 'user_id', 'entreprise_id', 'accorde']))
@@ -312,8 +320,70 @@ class ConfigurationIAController extends Controller
         $ligne->delete();
         HabilitationsDActions::oublier();
 
-        return redirect()->to(route('super-admin.ia.configuration', ['entreprise' => $request->integer('entreprise') ?: null]).'#habilitations-ia')
+        return redirect()->to(route('super-admin.ia.configuration', ['entreprise' => $request->integer('entreprise') ?: null]).self::ancre($request))
             ->with('success', 'Habilitation effacée : la règle commune s\'applique de nouveau.');
+    }
+
+    /** Les gestes qui s'accordent depuis cette page : ceux de l'IA (section 4) et le connecteur MCP (section 5). */
+    public static function gestes(): array
+    {
+        return self::GESTES_IA + self::GESTES_MCP;
+    }
+
+    /** Le formulaire posté revient à sa section. */
+    private static function ancre(Request $request): string
+    {
+        return $request->input('section') === 'mcp' ? '#mcp' : '#habilitations-ia';
+    }
+
+    /**
+     * Ce que chaque geste donne dans une entreprise, rôle par rôle et compte par compte — la même
+     * lecture que `HabilitationsDActions::accorde()`. Sert aux sections 4 (IA) et 5 (MCP).
+     *
+     * @param  array<string, string>  $liste  geste => libellé
+     * @param  array<string, string>  $roles
+     * @return array<string, array{libelle: string, roles: list<array<string, mixed>>, comptes: \Illuminate\Support\Collection}>
+     */
+    public static function etatDesGestes(array $liste, int $entrepriseId, array $roles): array
+    {
+        $gestes = [];
+
+        foreach ($liste as $geste => $libelle) {
+            [$domaine, $action] = explode('.', $geste, 2);
+
+            if (! HabilitationsDActions::existe($domaine, $action)) {
+                continue;
+            }
+
+            $lignes = HabilitationsDActions::lignes()->where('domaine', $domaine)->where('action', $action);
+            $decidees = HabilitationsDActions::lignesDeRolePour($lignes, $entrepriseId ?: null);
+            $defaut = HabilitationsDActions::DOMAINES[$domaine]['actions'][$action]['defaut'];
+            $parRole = [];
+
+            foreach ($roles as $role => $nom) {
+                $ligne = $decidees->get($role);
+                $aLeGeste = $ligne !== null
+                    ? ($ligne->accorde || ($role === HabilitationsDActions::INAMOVIBLE && in_array($role, $defaut, true)))
+                    : in_array($role, $defaut, true);
+
+                if ($aLeGeste || $ligne !== null) {
+                    $parRole[] = [
+                        'role' => $role, 'nom' => $nom, 'a' => $aLeGeste,
+                        'origine' => $ligne === null ? 'par le code' : ($ligne->entreprise_id ? 'dans cette entreprise' : 'pour toutes les entreprises'),
+                        'ligne' => $ligne?->entreprise_id ? $ligne->id : null,
+                    ];
+                }
+            }
+
+            $gestes[$geste] = [
+                'libelle' => $libelle,
+                'roles' => $parRole,
+                'comptes' => $lignes->whereNotNull('user_id')
+                    ->filter(fn ($l) => (int) $l->utilisateur?->entreprise_id === $entrepriseId)->values(),
+            ];
+        }
+
+        return $gestes;
     }
 
     /** Les rôles déjà créés, comme dans Maintenance › Habilitations : ceux du métier et ceux configurés. */

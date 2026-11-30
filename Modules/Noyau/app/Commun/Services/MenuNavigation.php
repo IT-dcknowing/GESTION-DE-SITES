@@ -418,6 +418,11 @@ class MenuNavigation
             $onglets[] = ['label' => 'Rapport', 'route' => 'rapport', 'actifPattern' => 'rapport'];
         }
 
+        // La liaison MCP (30/11), à côté du Rapport : pour qui a `mcp.utiliser` — le gérant au départ.
+        if (HabilitationsDActions::accorde(auth()->user(), 'mcp', 'utiliser')) {
+            $onglets[] = ['label' => 'Liaison MCP', 'route' => 'liaison-mcp', 'actifPattern' => 'liaison-mcp'];
+        }
+
         return array_map(function ($onglet) {
             if (isset($onglet['groupe'])) {
                 $items = array_map(fn ($item) => [
