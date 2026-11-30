@@ -57,7 +57,7 @@ state([
     'commentaireIa' => '', 'erreurIa' => '',
     'pieceNature' => 'impot', 'pieceStatut' => 'du', 'pieceDate' => '', 'pieceLibelle' => '', 'pieceTiers' => '', 'pieceReference' => '', 'pieceMontant' => '',
     'propositions' => [], 'depotLu' => null,
-    'messageChat' => '', 'fichierChat' => null, 'consigneAnalyse' => '', 'erreurChat' => '', 'infoIa' => '',
+    'consigneAnalyse' => '', 'erreurChat' => '', 'infoIa' => '', 'retraitDemande' => false,
 ]);
 
 // Par défaut, personne : seul le Super admin accorde `rapport.voir` (lire) et `rapport.deposer` (écrire).
@@ -244,46 +244,27 @@ $analyserParIA = function () {
 };
 
 // « Revenir à l'état » : on retire les commentaires et l'analyse de l'IA ; le rapport reprend celui du système.
+// « Revenir à l'état » : sans dialogue du navigateur (règle 6) — un premier clic demande, le second retire.
+$demanderLeRetour = function () {
+    abort_unless($this->peutIa, 403);
+    $this->retraitDemande = true;
+};
+
 $revenirALEtat = function () {
     abort_unless($this->peutIa, 403);
+
+    if (! $this->retraitDemande) {
+        $this->retraitDemande = true;
+
+        return;
+    }
+
+    $this->retraitDemande = false;
     $retirees = AgentDuRapport::revenirALEtat($this->exerciceChoisi);
     $this->commentaireIa = $this->erreurIa = $this->consigneAnalyse = $this->erreurChat = '';
     $this->infoIa = $retirees > 0
         ? 'L\'analyse et les commentaires de l\'IA sont retirés : le rapport est revenu à l\'analyse du système.'
         : 'Rien à retirer : le rapport affiche déjà l\'analyse du système.';
-};
-
-$envoyerChat = function () {
-    abort_unless($this->peutIa, 403);
-    $this->erreurChat = $this->infoIa = '';
-    $this->validate(['messageChat' => ['required', 'string', 'max:4000'], 'fichierChat' => ['nullable', 'file', 'max:20480', 'mimes:xlsx,xls,csv,txt,pdf,jpg,jpeg,png,webp']]);
-    set_time_limit(240);
-
-    $message = trim($this->messageChat);
-
-    // Le chat est la seconde porte du dépôt : même règle, même refus des doublons.
-    if ($this->fichierChat) {
-        if (HabilitationsDActions::accorde(auth()->user(), 'rapport', 'deposer')) {
-            try {
-                $depot = DepotDeRapport::deposer($this->fichierChat, auth()->user(), null, $this->exerciceChoisi);
-                $message .= "\n\n[Fichier déposé par l'utilisateur : {$depot->nom_original}, ".($depot->message ?: 'rangé').'. Les pièces lues sont visibles avec l\'outil pieces_deposees.]';
-            } catch (DepotEnDoubleDeRapport $e) {
-                $message .= "\n\n[Fichier déjà déposé auparavant : ".$e->getMessage().']';
-            }
-        } else {
-            $message .= "\n\n[Un fichier a été joint mais ce compte n'a pas l'habilitation de dépôt : il n'a pas été déposé.]";
-        }
-    }
-
-    $this->agent()->repondre($message);
-    $this->messageChat = '';
-    $this->fichierChat = null;
-};
-
-$nouvelleConversation = function () {
-    abort_unless($this->peutIa, 403);
-    $this->agent()->nouvelleConversation();
-    $this->erreurChat = $this->infoIa = '';
 };
 
 ?>
@@ -931,12 +912,11 @@ $nouvelleConversation = function () {
 @if ($this->vue === 'ia' && $this->peutIa)
     @php
         $analyseIa = ProductionIA::query()->where('usage', 'rapport')->where('type', 'analyse')->where('exercice', $this->exerciceChoisi)->latest('id')->first();
-        $tours = $this->agent()->conversation()->tours();
         $documents = ProductionIA::query()->where('usage', 'rapport')->where('type', 'document')->latest('id')->limit(15)->get();
         $md = fn (string $t) => \Illuminate\Support\Str::markdown($t, ['html_input' => 'escape', 'allow_unsafe_links' => false]);
     @endphp
 
-    <div class="rp-aide">L'assistant lit les données de l'application sous vos habilitations ; il n'écrit que ses analyses, ses documents et les pièces du dépôt.</div>
+    <div class="rp-aide">L'assistant lit les données de l'application sous vos habilitations ; il n'écrit rien sans votre confirmation, sauf l'analyse que vous lui demandez par le bouton « Analyser avec l'IA ».</div>
     @if (! AssistantDuRapport::iaDisponible())
         <div class="rp-notes"><div class="rp-note alerte">L'IA du rapport n'est pas configurée : le Super admin doit renseigner une clé et affecter un fournisseur à l'usage « Rapport » (Super admin › IA). En attendant, le rapport garde l'analyse du système.</div></div>
     @endif
@@ -944,7 +924,7 @@ $nouvelleConversation = function () {
     <div class="rp-section">A. Analyse globale</div>
     @if ($analyseIa)
         @php $st = $analyseIa->styleSur(); @endphp
-        <span class="rp-puce">Rédigée par l'assistant IA le {{ $analyseIa->created_at->format('d/m/Y à H\hi') }}</span>
+        <span class="rp-puce">{{ 'Rédigée par l\'assistant IA le '.$analyseIa->created_at->format('d/m/Y à H\hi') }}</span>
         <div class="rp-prod {{ $st['mise_en_page'] }}" style="--acc:{{ $st['accent'] }}; --fond:{{ $st['fond'] }};">
             <h2 style="margin-top:0;">{{ $analyseIa->titre }}</h2>
             <div class="rp-prod-corps">{!! $analyseIa->html() !!}</div>
@@ -962,31 +942,22 @@ $nouvelleConversation = function () {
             <button type="button" wire:click="analyserParIA" wire:loading.attr="disabled" class="rp-btn" @disabled(! AssistantDuRapport::iaDisponible())>
                 <span wire:loading.remove wire:target="analyserParIA">Analyser avec l'IA</span><span wire:loading wire:target="analyserParIA">L'assistant analyse…</span>
             </button>
-            <button type="button" wire:click="revenirALEtat" wire:confirm="Retirer l'analyse et les commentaires de l'IA et revenir à l'analyse du système ?" class="rp-btn neutre">Revenir à l'état du système</button>
+            @if ($this->retraitDemande)
+                <span style="font-weight:700;">Retirer l'analyse de l'IA et revenir à celle du système ?</span>
+                <button type="button" wire:click="revenirALEtat" class="rp-btn">Oui, revenir à l'état du système</button>
+                <button type="button" wire:click="$set('retraitDemande', false)" class="rp-btn neutre">Non</button>
+            @else
+                <button type="button" wire:click="demanderLeRetour" class="rp-btn neutre">Revenir à l'état du système</button>
+            @endif
         </div>
         @if ($this->infoIa !== '')<div style="color:#0E9F6E; margin-top:8px; font-weight:700;">{{ $this->infoIa }}</div>@endif
         @if ($this->erreurChat !== '')<div style="color:#C8102E; margin-top:8px; font-weight:700;">{{ $this->erreurChat }}</div>@endif
     </div>
 
+    {{-- 26/11 : le chat commun (conversations à reprendre, réponses par étapes, propositions à confirmer). --}}
     <div class="rp-section">B. Conversation avec l'assistant</div>
-    <div class="rp-chat" id="rp-chat">
-        @forelse ($tours as $t)
-            <div class="rp-msg {{ $t['role'] }}">@if ($t['role'] === 'assistant'){!! $md($t['content']) !!}@else{{ $t['content'] }}@endif</div>
-        @empty
-            <div style="color:#6B6F78;">Posez une question (« Quels clients nous doivent le plus et depuis quand ? »), demandez un état (« Fais-moi un PDF des impayés de plus de 90 jours »), une statistique, ou déposez un fichier.</div>
-        @endforelse
-        <div wire:loading wire:target="envoyerChat" class="rp-msg assistant" style="color:#6B6F78;">L'assistant réfléchit…</div>
-    </div>
-    <div class="rp-notes" style="margin-top:10px;">
-        <textarea wire:model="messageChat" rows="3" class="rp-champ" style="width:100%;" placeholder="Votre message à l'assistant…"></textarea>
-        @error('messageChat')<div style="color:#C8102E;">{{ $message }}</div>@enderror
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;">
-            <input type="file" wire:model="fichierChat" class="rp-champ" accept=".xlsx,.xls,.csv,.txt,.pdf,.jpg,.jpeg,.png,.webp">
-            <button type="button" wire:click="envoyerChat" wire:loading.attr="disabled" class="rp-btn" @disabled(! AssistantDuRapport::iaDisponible())>Envoyer</button>
-            <button type="button" wire:click="nouvelleConversation" class="rp-btn neutre">Nouvelle conversation</button>
-        </div>
-        <div class="rp-aide">Un fichier joint est déposé comme dans « Dépôt de fichiers » (mêmes règles, sans doublon), si votre compte a l'habilitation de dépôt. Les données que l'assistant lit sont envoyées au fournisseur d'IA affecté par le Super admin.</div>
-    </div>
+    <livewire:commun.assistant-ia module="rapport" :contexte="['exercice' => $this->exerciceChoisi]" :wire:key="'aia-rapport-'.$this->exerciceChoisi" />
+    <div class="rp-aide">L'assistant lit toute l'application dans votre périmètre et selon vos habilitations ; ce qu'il propose (analyse, document, pièce, écritures) attend votre confirmation. Les fichiers se déposent dans l'onglet « Dépôt de fichiers ».</div>
 
     <div class="rp-section">C. Documents produits par l'assistant</div>
     <div class="rp-boite"><table class="rp-table"><thead><tr><th>Document</th><th>Créé le</th></tr></thead><tbody>

@@ -1,6 +1,10 @@
 <?php
 
+use Modules\Noyau\IA\Modeles\ActionIA;
 use Modules\Noyau\IA\Modeles\MessageIA;
+use Modules\Noyau\IA\Modeles\PropositionEcritureIA;
+use Modules\Noyau\IA\Services\ActionsConfirmables;
+use Modules\Noyau\IA\Services\RefusDAction;
 use Modules\Noyau\IA\Services\AgentsIA;
 use Modules\Noyau\IA\Services\MoteurDeConversation;
 use Modules\Noyau\IA\Services\RefusDeLAssistant;
@@ -42,6 +46,11 @@ $courante = computed(fn () => $this->peut && $this->discussionId ? $this->moteur
 $messages = computed(fn () => $this->courante ? $this->courante->messages()->get() : collect());
 $enCours = computed(fn () => $this->messages->firstWhere('statut', MessageIA::EN_COURS)?->id);
 $libelle = computed(fn () => AgentsIA::pour($this->module, auth()->user(), (array) $this->contexte)->libelle());
+// Ce que l'IA a proposé dans cette conversation : actions à confirmer, écritures envoyées aux propositions.
+$actions = computed(fn () => $this->courante ? ActionsConfirmables::deLaDiscussion(auth()->user(), (int) $this->courante->id) : collect());
+$ecrituresProposees = computed(fn () => $this->courante && \App\Support\SchemaDisponible::table('propositions_ecritures_ia')
+    ? PropositionEcritureIA::query()->where('user_id', auth()->id())->where('discussion_id', $this->courante->id)->orderBy('id')->get()
+    : collect());
 $suggestions = computed(fn () => $this->peut ? $this->moteur()->agent()->suggestions() : []);
 
 /** Reprend une conversation ; rend la réponse restée en cours, que l'écran fera avancer. */
@@ -93,6 +102,25 @@ $renommer = function (int $id, string $titre) {
 $demanderLaSuppression = function (int $id) {
     $this->moteur()->discussion($id);
     $this->aSupprimer = $id;
+};
+
+/**
+ * Confirmer une action proposée par l'IA : `ActionsConfirmables` relit la proposition **de ce
+ * compte**, revérifie l'habilitation et les données, exécute par le service de l'écran, trace.
+ */
+$confirmerAction = function (int $id) {
+    $this->erreur = '';
+
+    try {
+        $action = ActionsConfirmables::confirmer(auth()->user(), $id);
+        $this->dispatch('annonce', ton: 'succes', texte: (string) $action->resultat);
+    } catch (RefusDAction $e) {
+        $this->erreur = 'Action non exécutée : '.$e->getMessage();
+    }
+};
+
+$rejeterAction = function (int $id) {
+    ActionsConfirmables::rejeter(auth()->user(), $id);
 };
 
 $supprimer = function (int $id) {
@@ -159,6 +187,14 @@ $supprimer = function (int $id) {
 .aia-saisie button{padding:10px 16px;font-weight:800;font-size:13px;border:1px solid #C8102E;background:#C8102E;color:#fff;border-radius:8px;cursor:pointer}
 .aia-saisie button:disabled{opacity:.5;cursor:default}
 .aia-aide{color:#6B6F78;font-size:11.5px;padding:0 12px 8px}
+.aia-action{border:1px solid #D4D1C7;border-left:5px solid #2563EB;border-radius:8px;padding:10px 12px;margin:10px 0;background:#fff;max-width:92%}
+.aia-action.executee{border-left-color:#0E9F6E}.aia-action.rejetee,.aia-action.echouee{border-left-color:#9CA3AF;opacity:.85}
+.aia-action-titre{font-weight:800;font-size:13px;margin-bottom:6px}
+.aia-avant-apres{border-collapse:collapse;font-size:12.5px;width:100%}.aia-avant-apres th{text-align:left;color:#6B6F78;font-weight:700;padding:2px 6px}.aia-avant-apres td{border-top:1px solid #EEE;padding:3px 6px;vertical-align:top}
+.aia-action-avert{color:#B45309;font-size:12px;margin-top:6px}
+.aia-action-etat{color:#6B6F78;font-size:12px;margin-top:6px}
+.aia-ok{padding:6px 14px;font-weight:800;border:1px solid #0E9F6E;background:#0E9F6E;color:#fff;border-radius:6px;cursor:pointer}
+.aia-non{padding:6px 14px;font-weight:700;border:1px solid #D4D1C7;background:#fff;border-radius:6px;cursor:pointer}
 .aia-erreur{color:#C8102E;font-weight:700;font-size:12.5px;padding:6px 12px}
 </style>
 
@@ -223,6 +259,47 @@ $supprimer = function (int $id) {
             @endforeach
 
             {{-- Le message part dans le navigateur avant que le serveur ne l'ait reçu. --}}
+            {{-- Ce que l'IA propose de faire : rien ne s'exécute avant « Confirmer ». --}}
+            @foreach ($this->actions as $a)
+                <div wire:key="aia-a-{{ $a->id }}" class="aia-action {{ $a->statut }}">
+                    <div class="aia-action-titre">{{ $a->recapitulatif['titre'] ?? $a->action }}</div>
+                    <table class="aia-avant-apres">
+                        <thead><tr><th></th><th>Avant</th><th>Après</th></tr></thead>
+                        <tbody>
+                            @foreach ($a->recapitulatif['lignes'] ?? [] as $l)
+                                <tr><td>{{ $l['libelle'] ?? '' }}</td><td>{{ $l['avant'] ?? '·' }}</td><td><b>{{ $l['apres'] ?? '·' }}</b></td></tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                    @if (! empty($a->recapitulatif['avertissement']))<div class="aia-action-avert">{{ $a->recapitulatif['avertissement'] }}</div>@endif
+                    @if ($a->statut === ActionIA::PROPOSEE)
+                        <div style="display:flex;gap:6px;margin-top:8px;">
+                            <button type="button" class="aia-ok" wire:click="confirmerAction({{ $a->id }})" wire:loading.attr="disabled">Confirmer</button>
+                            <button type="button" class="aia-non" wire:click="rejeterAction({{ $a->id }})">Rejeter</button>
+                        </div>
+                    @else
+                        <div class="aia-action-etat">
+                            {{ ['executee' => 'Exécutée', 'rejetee' => 'Rejetée', 'echouee' => 'Non exécutée', 'en_cours' => 'En cours'][$a->statut] ?? $a->statut }}
+                            @if ($a->decide_le) le {{ $a->decide_le->format('d/m/Y à H\hi') }}@endif
+                            @if ($a->resultat) : {{ $a->resultat }}@endif
+                        </div>
+                    @endif
+                </div>
+            @endforeach
+
+            @if ($this->ecrituresProposees->isNotEmpty())
+                <div class="aia-action">
+                    <div class="aia-action-titre">Écritures proposées : {{ $this->ecrituresProposees->count() }} groupe(s)</div>
+                    @foreach ($this->ecrituresProposees as $g)
+                        <div style="font-size:12.5px;">n°{{ $g->id }} · {{ $g->date_operation?->format('d/m/Y') }} · {{ $g->code_journal }} · {{ $g->libelle }} · {{ montant_nombre($g->total) }} F
+                            <i>({{ ['proposee' => 'en attente de confirmation', 'confirmee' => 'confirmée', 'rejetee' => 'rejetée'][$g->statut] ?? $g->statut }})</i></div>
+                    @endforeach
+                    @if (\Illuminate\Support\Facades\Route::has('ecritures.assistant'))
+                        <a href="{{ route('ecritures.assistant') }}#propositions-ia" style="font-weight:700;color:#C8102E;font-size:12.5px;">Les confirmer dans Écritures › Assistant IA →</a>
+                    @endif
+                </div>
+            @endif
+
             <template x-if="attente !== ''">
                 <div>
                     <div class="aia-msg user" x-text="attente"></div>
