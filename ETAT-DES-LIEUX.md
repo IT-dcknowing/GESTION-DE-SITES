@@ -3576,3 +3576,7 @@ fournisseur affecté. Voir `docs/COMPTAFLOW/ETAT-DES-IMPUTATIONS-ET-DES-IA.md` p
   migration 2026_11_25_000010) ; Maintenance par thèmes ; écritures en 9 colonnes, module `comptabilite`
   par habilitation, justificatifs (migration 2026_11_25_000002), liaison COMPTAFLOW vérifiée. Détail et
   reste à faire : docs/PLAN-GENERAL.md.
+- 26–30/11 : assistants IA façon chat (rapport, écritures, module Assistant), connecteur MCP
+  (`/mcp/gestion`, jetons, OAuth ; paquets laravel/mcp et laravel/passport : `composer install` et
+  `php artisan passport:keys` au déploiement), rapport par semaines/mois/plage, Commerciaux avant
+  Conclusion. Voir docs/PLAN-GENERAL.md, docs/MCP.md, docs/ASSISTANT-IA-ACTIONS.md.

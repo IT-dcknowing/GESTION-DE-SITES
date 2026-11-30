@@ -130,11 +130,19 @@ principale est **le dépôt de fichiers, que l'IA lit et analyse**.
 14. [ ] Mail L2A du 25/11 (Danielle Marie YAO) : à décortiquer dès réception du texte et des pièces.
 15. [ ] Alimentation directe depuis WinDev (M. Fofana) : export automatique + envoi HTTPS à l'application
         (ou SFTP) ; cahier des charges à tirer d'`INTEGRATION_WINDEV.txt`.
-16. [ ] **Connecteur MCP** : serveur MCP dans l'application (laravel/mcp, lecture seule d'abord), section
+16. [x] **Connecteur MCP** (30/11 : serveur `/mcp/gestion`, jetons, OAuth claude.ai, voir docs/MCP.md) : serveur MCP dans l'application (laravel/mcp, lecture seule d'abord), section
         MCP au Super admin, page « Liaison MCP » au Superviseur (jeton personnel), puis OAuth pour
         claude.ai.
 17. [ ] Option : **connecteur MCP** de GESTION-DE-SITES (lecture, et actions sûres confirmées) pour
         travailler depuis Claude sur l'abonnement ; l'assistant intégré reste sur clé API.
+
+### Fait le 26–30/11
+- [x] Assistants IA façon chat : rapport (lecture de toute l'application), Écritures › Assistant IA
+      (propositions par groupe, Confirmer / Tout confirmer), module **Assistant** (gestes confirmés un à un,
+      `assistant.agir` fermé par défaut) ; migration 2026_11_26_000001 ; docs/ASSISTANT-IA-ACTIONS.md.
+- [x] Rapport : Commerciaux avant Conclusion ; semaines de l'année, mois, plage de dates.
+- [ ] Test ancien en échec relevé le 30/11 : `LAffichageGeneralMontreLesProspectionsDeTousTest` (dépend
+      de la date, échoue aussi sur les versions antérieures).
 
 ## 5. Étape 2 — Les écritures comptables, bouclées
 
