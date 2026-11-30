@@ -201,7 +201,7 @@ $lireLaTva = function () {
             @endif
             <a href="{{ route('ecritures.parametrage') }}" wire:navigate class="bouton bouton-secondaire">Paramétrage des comptes</a>
             @if ($this->droits['imputer_ia'])
-                <a href="{{ route('ecritures.imputations') }}" wire:navigate class="bouton bouton-secondaire">Propositions de l'IA</a>
+                <a href="{{ route('ecritures.assistant') }}" wire:navigate class="bouton bouton-secondaire">Assistant IA</a>
             @endif
             @if ($this->bilan)
                 <span style="font-size:12px; color:#4B4E55;">

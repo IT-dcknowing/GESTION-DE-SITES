@@ -133,7 +133,7 @@ $enregistrer = function () {
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
         <a href="{{ route('ecritures.index') }}" wire:navigate class="bouton bouton-secondaire">← Écritures</a>
         @if (AccesALaComptabilite::peut(auth()->user(), 'imputer_ia'))
-            <a href="{{ route('ecritures.imputations') }}" wire:navigate class="bouton bouton-secondaire">Propositions de l'IA</a>
+            <a href="{{ route('ecritures.assistant') }}" wire:navigate class="bouton bouton-secondaire">Assistant IA</a>
         @endif
     </div>
 

@@ -408,8 +408,9 @@ class MenuNavigation
             $onglets[] = ['label' => 'Écritures comptables', 'groupe' => [
                 ['label' => 'Journal des écritures', 'route' => 'ecritures.index', 'actifPattern' => 'ecritures.index'],
                 ['label' => 'Paramétrage des comptes', 'route' => 'ecritures.parametrage'],
-                ...(AccesALaComptabilite::peut(auth()->user(), 'imputer_ia')
-                    ? [['label' => "Propositions de l'IA", 'route' => 'ecritures.imputations']] : []),
+                // L'Assistant IA (26/11) : discuter avec `imputer_ia`, confirmer les écritures avec `generer`.
+                ...(AccesALaComptabilite::peut(auth()->user(), 'imputer_ia') || AccesALaComptabilite::peut(auth()->user(), 'generer')
+                    ? [['label' => 'Assistant IA', 'route' => 'ecritures.assistant', 'actifPattern' => 'ecritures.assistant']] : []),
             ]];
         }
 
