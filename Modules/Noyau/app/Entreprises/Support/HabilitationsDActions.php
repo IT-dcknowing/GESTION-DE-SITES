@@ -121,6 +121,32 @@ final class HabilitationsDActions
                 ],
             ],
         ],
+        /*
+         * Le module Assistant — 26/11 : « une IA qui agit dans l'application comme l'utilisateur ».
+         *
+         * `utiliser` (discuter, lire) : le gérant au départ. L'assistant ne lit que ce que le périmètre
+         * du compte lui ouvre, et le gérant voit déjà toute l'entreprise ; mais chaque question envoie
+         * des chiffres au fournisseur d'IA, et c'est au gérant, qui répond de l'entreprise, d'en
+         * décider pour les autres (Maintenance › Habilitations, ou Super admin › IA).
+         *
+         * `agir` (proposer des gestes à confirmer) : personne au départ, pas même le gérant. Même
+         * confirmé un à un, un geste écrit dans les données réelles ; le propriétaire l'ouvre
+         * explicitement, comme le module Rapport du 06/11. Chaque geste exige en plus l'habilitation
+         * que l'écran concerné demanderait (`ActionConfirmable::autorisee`).
+         */
+        'assistant' => [
+            'libelle' => 'Assistant IA de l\'application',
+            'actions' => [
+                'utiliser' => [
+                    'libelle' => 'Ouvrir le module Assistant : discuter avec l\'IA, qui lit les données dans le périmètre du compte',
+                    'defaut' => ['gerant'],
+                ],
+                'agir' => [
+                    'libelle' => 'Laisser l\'Assistant proposer des gestes (supprimer une pièce importée, corriger un client, mettre à jour un objectif…), exécutés seulement après confirmation',
+                    'defaut' => [],
+                ],
+            ],
+        ],
         'pieces_fournisseurs' => [
             'libelle' => 'Pièces fournisseurs — charges fournisseurs',
             'actions' => [

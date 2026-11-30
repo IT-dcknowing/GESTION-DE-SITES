@@ -31,6 +31,15 @@ final class ActionsConfirmables
             \Modules\Noyau\IA\Actions\GenererUnDocument::class,
             \Modules\Noyau\IA\Actions\DeposerUnePiece::class,
         ],
+        // Le module Assistant (26/11) : cinq gestes choisis parce qu'un service de l'écran les porte
+        // déjà, avec ses verrous. Pour en ajouter un : docs/ASSISTANT-IA-ACTIONS.md.
+        'assistant' => [
+            \Modules\Noyau\IA\Actions\SupprimerUnePieceImportee::class,
+            \Modules\Noyau\IA\Actions\RelierUneProspectionASonDevis::class,
+            \Modules\Noyau\IA\Actions\ModifierUnObjectif::class,
+            \Modules\Noyau\IA\Actions\CorrigerUnClient::class,
+            \Modules\Noyau\IA\Actions\EnregistrerLaTvaLue::class,
+        ],
     ];
 
     public static function disponible(): bool

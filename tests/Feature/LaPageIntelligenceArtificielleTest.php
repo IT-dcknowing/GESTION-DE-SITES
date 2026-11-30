@@ -96,9 +96,10 @@ class LaPageIntelligenceArtificielleTest extends TestCase
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $affectations = DB::table('affectations_ia')->get()->keyBy('usage');
-        $this->assertCount(2, $affectations);
+        // 26/11 : l'usage « assistant » (module Assistant) s'ajoute à « une IA pour tout ».
+        $this->assertCount(count(\Modules\SuperAdmin\Http\Controllers\ConfigurationIAController::USAGES), $affectations);
 
-        foreach (['rapport', 'imputations'] as $usage) {
+        foreach (['rapport', 'imputations', 'assistant'] as $usage) {
             $this->assertSame('anthropic', $affectations[$usage]->fournisseur);
             $this->assertSame('claude-essai', $affectations[$usage]->modele);
             $this->assertTrue((bool) $affectations[$usage]->actif);
@@ -113,7 +114,7 @@ class LaPageIntelligenceArtificielleTest extends TestCase
             'fournisseur' => 'anthropic', 'modele' => '', 'instructions' => 'En français.', 'actif' => '1',
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(['En français.'], DB::table('affectations_ia')->pluck('instructions')->unique()->values()->all());
-        $this->assertSame(2, DB::table('affectations_ia')->whereNull('modele')->count());
+        $this->assertSame(count(\Modules\SuperAdmin\Http\Controllers\ConfigurationIAController::USAGES), DB::table('affectations_ia')->whereNull('modele')->count());
 
         $this->configurer('openai');
         $this->actingAs($this->admin)->post(route('super-admin.ia.affecter'), [

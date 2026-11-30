@@ -419,6 +419,11 @@ class MenuNavigation
             $onglets[] = ['label' => 'Rapport', 'route' => 'rapport', 'actifPattern' => 'rapport'];
         }
 
+        // Le module Assistant (26/11), à côté du Rapport : pour qui a `assistant.utiliser` (le gérant au départ).
+        if (HabilitationsDActions::accorde(auth()->user(), 'assistant', 'utiliser')) {
+            $onglets[] = ['label' => 'Assistant', 'route' => 'assistant', 'actifPattern' => 'assistant'];
+        }
+
         return array_map(function ($onglet) {
             if (isset($onglet['groupe'])) {
                 $items = array_map(fn ($item) => [

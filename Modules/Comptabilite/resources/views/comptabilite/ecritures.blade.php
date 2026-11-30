@@ -140,23 +140,15 @@ $lireLaTva = function () {
     $facture = DB::table('factures')->where('entreprise_id', $this->entreprise())->where('id', $operation->source_id)->first();
     abort_unless($facture, 404);
 
-    if (Montants::unites($this->ht) + Montants::unites($this->tva) !== abs(Montants::unites($facture->montant))) {
-        $this->addError('ht', 'HT + TVA ('.Montants::texte(Montants::unites($this->ht) + Montants::unites($this->tva)).') ne font pas le TTC de la facture ('.Montants::texte(abs(Montants::unites($facture->montant))).').');
+    // Le même chemin que l'Assistant (26/11) : contrôle exact HT + TVA = TTC, écriture, journée relue.
+    try {
+        \Modules\Noyau\Comptabilite\Services\TvaLueSurLaFacture::enregistrer(auth()->user(), $facture, (string) $this->ht, (string) $this->tva, $operation);
+    } catch (\RuntimeException $e) {
+        $this->addError('ht', $e->getMessage());
 
         return;
     }
 
-    $signe = Montants::unites($facture->montant) < 0 ? -1 : 1;
-    DB::table('factures')->where('id', $facture->id)->update([
-        'montant_ht' => Montants::texte($signe * Montants::unites($this->ht)),
-        'montant_tva' => Montants::texte($signe * Montants::unites($this->tva)),
-        'tva_lue_par' => auth()->id(),
-        'tva_lue_le' => now(),
-    ]);
-    activity()->performedOn($operation)->withProperties(['facture_id' => $facture->id, 'ht' => $this->ht, 'tva' => $this->tva])->log('TVA lue sur la facture');
-
-    // Seule cette journée est relue : la vente passe « prête » aussitôt.
-    (new GenerateurDEcritures($this->entreprise()))->generer((string) $facture->date, (string) $facture->date);
     $this->ouverte = null;
     unset($this->operations, $this->compteurs);
     $this->dispatch('annonce', ton: 'succes', texte: 'TVA enregistrée ; la vente est réécrite.');
