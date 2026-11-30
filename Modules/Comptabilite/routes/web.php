@@ -33,8 +33,11 @@ Route::middleware(['auth', 'role:caissier'])
  */
 Route::middleware(['auth'])->group(function () {
     Volt::route('/ecritures-comptables/parametrage', 'comptabilite.ecritures-parametrage')->name('ecritures.parametrage');
-    // Les charges restées « Autres » : l'IA propose, une personne décide — 24/11, page à part le 25/11.
-    Volt::route('/ecritures-comptables/imputations-ia', 'comptabilite.ecritures-imputations')->name('ecritures.imputations');
+    // L'Assistant IA des écritures — 26/11 : le chat comptable, les écritures proposées à confirmer et
+    // les imputations des charges « Autres » (la page « Propositions de l'IA » du 25/11, renommée).
+    Volt::route('/ecritures-comptables/assistant-ia', 'comptabilite.ecritures-assistant')->name('ecritures.assistant');
+    // L'ancienne adresse sert la même page : les favoris et les liens déjà envoyés restent bons.
+    Volt::route('/ecritures-comptables/imputations-ia', 'comptabilite.ecritures-assistant')->name('ecritures.imputations');
     // Le journal des écritures générées, la TVA à lire et le déversement vers COMPTAFLOW — 24/11.
     Volt::route('/ecritures-comptables', 'comptabilite.ecritures')->name('ecritures.index');
     // La pièce justificative d'une opération : l'ouvrir, en joindre le PDF — 25/11.

@@ -294,7 +294,8 @@ class LeRapportSeLitParPeriodeEtParLieuTest extends TestCase
 
         $this->assertStringNotContainsString('wire:confirm', $source);
         $this->assertDoesNotMatchRegularExpression('/\b(confirm|alert|prompt)\s*\(/', $source);
-        $this->assertMatchesRegularExpression('/wire:click="revenirALEtat"[^>]*data-confirmer="/s', $source, 'La boîte de l\'application demande la confirmation.');
+        // La confirmation se fait sur la page même, en deux clics (assistants IA du 26/11).
+        $this->assertStringContainsString('wire:click="demanderLeRetour"', $source, 'La page demande la confirmation avant de revenir.');
     }
 
     public function test_ni_tiret_long_ni_ligne_source_dans_aucun_onglet(): void

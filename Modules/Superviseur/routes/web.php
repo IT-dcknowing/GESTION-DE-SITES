@@ -57,6 +57,9 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('/rapport', 'pilotage.rapport')->name('rapport');
     // Un document produit par l'assistant (imprimable en PDF) — habilitation `rapport.ia`, vérifiée à l'ouverture.
     Volt::route('/rapport/document/{production}', 'pilotage.rapport-document')->whereNumber('production')->name('rapport.document');
+    // Le module Assistant — 26/11 : l'IA qui lit et propose des gestes à confirmer. Par habilitation
+    // (`assistant.utiliser`, le gérant au départ), vérifiée par le composant à l'ouverture et à chaque action.
+    Volt::route('/assistant', 'pilotage.assistant')->name('assistant');
 
     /*
      * Liaison MCP — 30/11 : brancher Claude sur l'application (adresse du serveur, jeton personnel, mode

@@ -159,22 +159,13 @@ $enregistrer = function () {
         return;
     }
 
-    DB::transaction(function () use ($debut, $fin, $villeId, $activite, $tranches) {
-        $objectif = $this->editionId !== null
-            ? ObjectifEntreprise::query()->findOrFail($this->editionId)
-            : new ObjectifEntreprise(['cree_par' => auth()->id()]);
-
-        $objectif->fill([
-            'libelle' => trim($this->libelle), 'date_debut' => $debut->toDateString(), 'date_fin' => $fin->toDateString(),
-            'ville_id' => $villeId, 'activite' => $activite,
-        ])->save();
-
-        $objectif->tranches()->delete();
-
-        foreach ($tranches as $rang => $tranche) {
-            $objectif->tranches()->create(['rang' => $rang + 1, 'libelle' => $tranche['libelle'], 'montant' => $tranche['montant']]);
-        }
-    });
+    // Le même chemin que l'Assistant (26/11) : `ObjectifsDeLEntreprise::ecrire`.
+    (new ObjectifsDeLEntreprise($entreprise))->ecrire(
+        $this->editionId !== null ? ObjectifEntreprise::query()->findOrFail($this->editionId) : null,
+        ['libelle' => trim($this->libelle), 'date_debut' => $debut->toDateString(), 'date_fin' => $fin->toDateString(), 'ville_id' => $villeId, 'activite' => $activite],
+        $tranches,
+        (int) auth()->id(),
+    );
 
     $texte = $this->editionId !== null ? 'Objectif mis à jour.' : 'Objectif enregistré.';
     $this->vider();

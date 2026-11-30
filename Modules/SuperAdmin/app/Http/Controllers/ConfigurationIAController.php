@@ -17,7 +17,8 @@ use Modules\Noyau\Entreprises\Support\LibellesRoles;
 
 class ConfigurationIAController extends Controller
 {
-    public const USAGES = ['rapport' => 'Rapport', 'imputations' => 'Imputations comptables'];
+    // 26/11 : l'usage « assistant » (module Assistant) ; tant qu'il n'est pas affecté, l'assistant se sert de l'IA du rapport.
+    public const USAGES = ['rapport' => 'Rapport', 'imputations' => 'Imputations comptables', 'assistant' => 'Assistant de l\'application'];
 
     public const FOURNISSEURS = [
         'openai' => ['nom' => 'OpenAI', 'modele' => 'gpt-6'],
@@ -33,6 +34,8 @@ class ConfigurationIAController extends Controller
     public const GESTES_IA = [
         'rapport.ia' => 'Assistant IA du Rapport',
         'comptabilite.imputer_ia' => 'IA d\'imputation comptable',
+        'assistant.utiliser' => 'Module Assistant (discuter)',
+        'assistant.agir' => 'Module Assistant (proposer des gestes à confirmer)',
     ];
 
     /**

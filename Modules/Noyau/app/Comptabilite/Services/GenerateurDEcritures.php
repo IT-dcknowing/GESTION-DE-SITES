@@ -653,6 +653,36 @@ final class GenerateurDEcritures
         return $operation;
     }
 
+    /**
+     * Une opération proposée par l'IA et confirmée par une personne — 26/11.
+     *
+     * Elle passe par les mêmes contrôles que toute opération du moteur (`projet()` : journal,
+     * comptes à 6 chiffres, équilibre exact, centimes) et s'enregistre de la même façon
+     * (`enregistrer()`), source `ia`, l'identifiant de la proposition pour source. Prête si tout
+     * tient, « à vérifier » avec son motif sinon — un montant à plus de deux décimales n'est pas
+     * arrondi, il attend. Les sources disparues (`sourcesDisparues`) ne la touchent pas : elle n'a
+     * pas de table d'origine qu'un import ferait disparaître.
+     *
+     * @param  list<array{compte: string, compte_tiers: ?string, libelle: string, debit: string, credit: string}>  $lignes  textes décimaux exacts
+     */
+    public function ecrireUneOperationProposee(int $propositionId, string $date, string $journal, ?string $reference, string $libelle, array $lignes): OperationComptable
+    {
+        $lignes = array_map(fn ($l) => [
+            'compte' => (string) $l['compte'],
+            'compte_tiers' => $l['compte_tiers'] ?? null,
+            'libelle' => mb_substr(trim((string) ($l['libelle'] ?? '')) ?: $libelle, 0, 255),
+            'debit' => Montants::unites($l['debit'] ?? '0'),
+            'credit' => Montants::unites($l['credit'] ?? '0'),
+        ], $lignes);
+
+        $p = $this->projet('ia', $propositionId, 'OperationIA', $date, $journal, (string) ($reference ?: 'IA-'.$propositionId), $libelle, null, null, $lignes);
+        $this->enregistrer($p);
+
+        return OperationComptable::withoutGlobalScopes()->where('entreprise_id', $this->entrepriseId)
+            ->where('source', 'ia')->where('source_id', $propositionId)->where('est_contrepassation', false)
+            ->where('statut', '!=', OperationComptable::CONTREPASSEE)->latest('id')->firstOrFail();
+    }
+
     /** Annule une opération déjà transmise : mêmes lignes, sens inversé, même référence. */
     public function contrepasser(OperationComptable $operation): OperationComptable
     {

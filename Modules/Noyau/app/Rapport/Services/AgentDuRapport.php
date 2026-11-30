@@ -4,29 +4,35 @@ namespace Modules\Noyau\Rapport\Services;
 
 use App\Models\User;
 use Modules\Noyau\Entreprises\Support\HabilitationsDActions;
+use Modules\Noyau\IA\Contrats\AgentIA;
 use Modules\Noyau\IA\Modeles\ConversationIA;
 use Modules\Noyau\IA\Modeles\ProductionIA;
+use Modules\Noyau\IA\Outils\OutilsComptables;
+use Modules\Noyau\IA\Outils\OutilsDeLecture;
+use Modules\Noyau\IA\Services\ActionsConfirmables;
 use Modules\Noyau\IA\Services\ClientIA;
 use Modules\Noyau\IA\Services\IAIndisponible;
 
 /**
- * L'agent du rapport — « comme Claude dans notre application » — 10/11.
+ * L'agent du rapport — « comme Claude dans notre application » — 10/11, chat le 26/11.
  *
- * Un assistant qui **lit** les données de l'application (CA, impayés, charges, trésorerie,
- * commerciaux, année précédente), **analyse**, **répond** aux questions, **écrit** l'analyse globale du
- * rapport dans le style demandé, **produit** des documents imprimables en PDF, et **dépose** une pièce
- * (impôt, CNPS…) par la même porte que la page Dépôt — donc sans doublon.
+ * Un assistant qui **lit** toute l'application dans le périmètre du compte (CA, devis,
+ * prospections, impayés, charges, fournisseurs, trésorerie, écritures — `OutilsDeLecture`),
+ * **analyse**, **répond**, et **propose** : l'analyse globale du rapport, un document imprimable,
+ * une pièce à déposer (`ActionsConfirmables`, catalogue `rapport`) et, pour qui a
+ * `comptabilite.imputer_ia`, des écritures comptables (elles vont aux propositions du module
+ * Écritures, jamais directement dans les écritures).
  *
- * **Ce qu'il ne fait pas.** Il n'écrit dans aucune table de gestion : ni facture, ni encaissement, ni
- * charge. Ses seules écritures sont ses propres productions (`productions_ia`) et les pièces du dépôt de
- * rapport. Chaque outil se vérifie lui-même contre les habilitations du compte qui parle : l'IA n'a pas
- * plus de droits que lui.
- *
- * Les données lues sont envoyées au fournisseur d'IA que le Super admin a affecté au rapport : c'est le
- * prix d'un assistant qui voit les chiffres. Les clés d'API, elles, ne passent jamais par ici.
+ * **Ce qu'il ne fait pas.** Il n'écrit dans aucune table de gestion. Depuis le chat, rien de ce
+ * qu'il propose ne s'écrit sans un clic « Confirmer » ; seul le bouton « Analyser avec l'IA » de
+ * l'onglet, qui est déjà la demande explicite, enregistre l'analyse directement. Chaque outil se
+ * vérifie contre les habilitations du compte qui parle : l'IA n'a pas plus de droits que lui.
  */
-final class AgentDuRapport
+final class AgentDuRapport implements AgentIA
 {
+    /** Le bouton « Analyser avec l'IA » : l'analyse s'enregistre sans seconde confirmation. */
+    private bool $analyseDirecte = false;
+
     public function __construct(private readonly User $compte, private readonly int $exercice) {}
 
     public static function disponible(): bool
@@ -34,6 +40,134 @@ final class AgentDuRapport
         return ClientIA::pour('rapport') !== null;
     }
 
+    // ─────────────────────────────────────────────────────────────── AgentIA
+
+    public function compte(): User
+    {
+        return $this->compte;
+    }
+
+    public function module(): string
+    {
+        return 'rapport';
+    }
+
+    public function usage(): string
+    {
+        return 'rapport';
+    }
+
+    public function libelle(): string
+    {
+        return 'Assistant du rapport, exercice '.$this->exercice;
+    }
+
+    public function peutDiscuter(): bool
+    {
+        return HabilitationsDActions::accorde($this->compte, 'rapport', 'voir') && HabilitationsDActions::accorde($this->compte, 'rapport', 'ia');
+    }
+
+    public function suggestions(): array
+    {
+        $suggestions = [
+            'Fais-moi la synthèse de l\'exercice : CA, encaissements, charges, et ce qui doit m\'alerter.',
+            'Quels clients nous doivent le plus, et depuis quand ? Classe-les par ancienneté.',
+            'Compare ce mois-ci au même mois de l\'an dernier, ville par ville.',
+            'Où part l\'argent ? Les dix premiers postes de charges et les fournisseurs à régler.',
+            'Quel est le taux de transformation des devis, par activité et par commercial ?',
+        ];
+
+        if (OutilsComptables::peutProposer($this->compte)) {
+            $suggestions[] = 'Regarde les opérations à vérifier et propose les écritures qui manquent.';
+        }
+
+        return $suggestions;
+    }
+
+    public function libelleOutil(string $nom): string
+    {
+        return OutilsDeLecture::libelle($nom) ?? OutilsComptables::libelle($nom) ?? match ($nom) {
+            'enregistrer_analyse' => 'Préparation de l\'analyse',
+            'generer_document' => 'Préparation du document',
+            'deposer_piece' => 'Préparation de la pièce',
+            default => 'Lecture',
+        };
+    }
+
+    public function systeme(): string
+    {
+        return 'Tu es l\'assistant de gestion de l\'application de '.($this->compte->entreprise?->nom ?? 'l\'entreprise').', un groupe de garages automobiles en Côte d\'Ivoire. '
+            .'Tu parles français, avec des montants en FCFA. Nous sommes le '.now()->format('d/m/Y').' ; l\'exercice regardé est '.$this->exercice.'. '
+            .'Tu parles à '.$this->compte->name.'.'."\n\n"
+            .'Tu disposes d\'outils pour LIRE les données réelles de l\'application, dans le périmètre de ce compte : chiffre d\'affaires (par période, ville, atelier, activité, client), '
+            .'devis et transformation, commerciaux et prospections, impayés, charges, fournisseurs, caisse et banques, engagements, année précédente, pièces déposées'
+            .(\Modules\Noyau\Comptabilite\Services\AccesALaComptabilite::peut($this->compte, 'voir') ? ', écritures comptables' : '').'. '
+            .'Les outils prennent une période (exercice, semaine du jeudi au mercredi, mois, dates) et un lieu (outil lieux pour les identifiants). '
+            .'Utilise-les pour répondre : ne devine jamais un chiffre. Propose de toi-même les analyses qui découlent des données lues (un écart, une concentration, une dérive).'."\n"
+            .'Tu peux PROPOSER d\'enregistrer l\'analyse globale du rapport (enregistrer_analyse), de produire un document imprimable en PDF (generer_document) '
+            .'et de déposer une pièce d\'impôt, de CNPS ou de salaire (deposer_piece)'
+            .(OutilsComptables::peutProposer($this->compte) ? ', et proposer des écritures comptables équilibrées (proposer_ecritures, après lecture du plan avec lire_plan_comptable)' : '')
+            .'. Ces propositions s\'affichent à l\'utilisateur, qui les confirme ou les rejette.'."\n"
+            .'Tu ne modifies jamais les factures, encaissements ou charges de l\'application. '
+            .'Réponds de façon claire et courte ; utilise le Markdown (titres, listes, tableaux) quand cela aide.';
+    }
+
+    public function outils(): array
+    {
+        $outils = (new OutilsDeLecture($this->compte, $this->exercice))->definitions();
+
+        if ($this->analyseDirecte) {
+            // Le bouton d'analyse ne demande qu'une chose : lire, puis enregistrer l'analyse.
+            $analyse = new \Modules\Noyau\IA\Actions\EnregistrerLAnalyse;
+
+            return [...$outils, ['name' => $analyse->nom(), 'description' => $analyse->description(), 'parameters' => $analyse->parametres()]];
+        }
+
+        $outils = [...$outils, ...ActionsConfirmables::outils('rapport', $this->compte)];
+
+        if (OutilsComptables::peutProposer($this->compte)) {
+            $comptables = new OutilsComptables($this->compte, 'rapport');
+            $outils = [...$outils, ...$comptables->definitions(['lire_plan_comptable', 'lire_tiers', 'proposer_ecritures'])];
+        }
+
+        return $outils;
+    }
+
+    public function executer(string $nom, array $a, array $contexte = []): string
+    {
+        // Lire le rapport, c'est avoir `rapport.voir` ; parler à l'assistant, `rapport.ia`.
+        abort_unless($this->peutDiscuter(), 403);
+
+        $lecture = new OutilsDeLecture($this->compte, $this->exercice);
+
+        if ($lecture->connait($nom)) {
+            return $lecture->executer($nom, $a);
+        }
+
+        if ($this->analyseDirecte && $nom === 'enregistrer_analyse') {
+            $action = new \Modules\Noyau\IA\Actions\EnregistrerLAnalyse;
+
+            try {
+                return $action->executer($this->compte, $a + ['_exercice' => $this->exercice]);
+            } catch (\Modules\Noyau\IA\Services\RefusDAction $e) {
+                return 'Erreur : '.$e->getMessage();
+            }
+        }
+
+        if (ActionsConfirmables::estUneAction('rapport', $nom)) {
+            return ActionsConfirmables::proposer('rapport', $this->compte, $nom, $a, $contexte, ['_exercice' => $this->exercice]);
+        }
+
+        if (OutilsComptables::peutProposer($this->compte) && in_array($nom, ['lire_plan_comptable', 'lire_tiers', 'proposer_ecritures'], true)) {
+            return (new OutilsComptables($this->compte, 'rapport'))->executer($nom, $a, $contexte);
+        }
+
+        return 'Outil inconnu : '.$nom;
+    }
+
+    // ──────────────────────────────────────────────────── l'onglet, comme avant
+
+    /** La conversation unique d'avant le 26/11 — gardée pour qui l'appelle encore. */
     public function conversation(): ConversationIA
     {
         return ConversationIA::query()->firstOrCreate(
@@ -47,7 +181,7 @@ final class AgentDuRapport
         $this->conversation()->update(['messages' => []]);
     }
 
-    /** Répond au message, l'inscrit à la conversation, et rend la réponse. */
+    /** Répond au message dans la conversation unique d'avant le 26/11 ; les écritures y sont proposées, jamais faites. */
     public function repondre(string $message): string
     {
         $conversation = $this->conversation();
@@ -71,21 +205,23 @@ final class AgentDuRapport
 
     /**
      * L'analyse globale du rapport, écrite par l'IA dans son style ou dans celui que `$consigne` demande.
-     * Elle remplace la précédente ; `revenirALEtat()` la retire.
+     * Elle remplace la précédente ; `revenirALEtat()` la retire. Le bouton est la demande : pas de
+     * seconde confirmation.
      */
     public function analyserLeRapport(string $consigne = ''): ProductionIA
     {
         $demande = "Fais l'analyse globale du rapport financier de l'exercice {$this->exercice}. "
-            .'Commence par lire les sections du rapport avec l\'outil lire_rapport (ca, recouvrement, charges, tresorerie, conclusion, commerciaux, annee_precedente), '
+            .'Commence par lire les données avec les outils (chiffre_affaires, impayes, charges, fournisseurs, tresorerie, conclusion, commerciaux, annee_precedente), '
             .'puis enregistre ton analyse avec l\'outil enregistrer_analyse : un titre, puis un texte en Markdown : constat, points d\'alerte chiffrés, causes probables, actions à mener classées par priorité. '
             .'N\'invente aucun chiffre.'.($consigne !== '' ? "\n\nConsigne de présentation et de style : {$consigne}" : '');
 
         $avant = (int) ProductionIA::query()->where('usage', 'rapport')->where('type', 'analyse')->max('id');
+        $this->analyseDirecte = true;
 
         try {
             $this->ia()->discuter($this->systeme(), [['role' => 'user', 'content' => $demande]], $this->outils(), fn (string $nom, array $a) => $this->executer($nom, $a), 10, 3000);
-        } catch (IAIndisponible $e) {
-            throw $e;
+        } finally {
+            $this->analyseDirecte = false;
         }
 
         $analyse = ProductionIA::query()->where('usage', 'rapport')->where('type', 'analyse')->where('exercice', $this->exercice)->where('id', '>', $avant)->latest('id')->first();
@@ -102,154 +238,22 @@ final class AgentDuRapport
         return ProductionIA::query()->where('usage', 'rapport')->where('type', 'analyse')->where('exercice', $exercice)->delete();
     }
 
+    /** Une analyse (qui remplace la précédente) ou un document, au nom du compte. */
+    public static function enregistrerProduction(User $compte, int $exercice, string $type, string $titre, string $contenu, array $style = []): ProductionIA
+    {
+        if ($type === 'analyse') {
+            self::revenirALEtat($exercice);
+        }
+
+        return ProductionIA::query()->create([
+            'entreprise_id' => $compte->entreprise_id, 'user_id' => $compte->id, 'usage' => 'rapport', 'type' => $type,
+            'exercice' => $exercice, 'titre' => mb_substr($titre, 0, 200), 'contenu' => $contenu,
+            'style' => json_encode(ProductionIA::styleValide($style)),
+        ]);
+    }
+
     private function ia(): ClientIA
     {
         return ClientIA::pour('rapport') ?? throw new IAIndisponible('L\'IA du rapport n\'est pas configurée : le Super admin doit renseigner une clé et affecter un fournisseur à l\'usage « rapport » (Super admin › IA).');
-    }
-
-    private function systeme(): string
-    {
-        return 'Tu es l\'assistant de gestion de l\'application de '.($this->compte->entreprise?->nom ?? 'l\'entreprise').', un groupe de garages automobiles en Côte d\'Ivoire. '
-            .'Tu parles français, avec des montants en FCFA. Nous sommes le '.now()->format('d/m/Y').' ; l\'exercice regardé est '.$this->exercice.', '
-            .'du 1er janvier à aujourd\'hui. Tu parles à '.$this->compte->name.'.'."\n\n"
-            .'Tu disposes d\'outils pour LIRE les données réelles de l\'application (rapport : CA, impayés, charges, trésorerie, commerciaux, année précédente ; '
-            .'factures impayées ; lignes de charges ; pièces déposées). Utilise-les pour répondre : ne devine jamais un chiffre, ne cite que ce que tu as lu, '
-            .'et dis clairement quand une donnée manque (par exemple la CNPS tant qu aucune pièce n\'est déposée).'."\n"
-            .'Tu peux ENREGISTRER l\'analyse globale du rapport (enregistrer_analyse), PRODUIRE un document imprimable en PDF (generer_document : donne ensuite le lien à l\'utilisateur), '
-            .'et DÉPOSER une pièce d\'impôt, de CNPS ou de salaire (deposer_piece : demande confirmation du montant avant de l\'appeler). '
-            .'Tu peux choisir le style d\'un document ou d\'une analyse : une couleur d\'accent, une couleur de fond, une mise en page (standard, colonnes, sobre).'."\n"
-            .'Tu ne modifies jamais les factures, encaissements ou charges de l\'application. Les imputations comptables relèvent d\'un autre assistant, pas encore activé : '
-            .'si on t\'en demande, dis-le simplement.'."\n"
-            .'Réponds de façon claire et courte ; utilise le Markdown (titres, listes, tableaux) quand cela aide. Pour une demande de chiffres, donne les montants entiers avec séparateur d\'espace.'
-            // 25/11, le propriétaire : montants écrits en entier, jamais « 170,1 M » ; pas de tiret long.
-            .' Écris chaque montant en entier et exact, au franc près (ex. 1 701 234 567 F), jamais abrégé en millions ; n\'emploie pas de tiret long.';
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function outils(): array
-    {
-        $style = ['type' => 'object', 'description' => 'Style facultatif.', 'properties' => [
-            'accent' => ['type' => 'string', 'description' => 'Couleur d\'accent, hexadécimale, ex. #C8102E'],
-            'fond' => ['type' => 'string', 'description' => 'Couleur de fond, hexadécimale, ex. #F4F3EF'],
-            'mise_en_page' => ['type' => 'string', 'enum' => ProductionIA::MISES_EN_PAGE],
-        ]];
-
-        return [
-            ['name' => 'lire_rapport', 'description' => 'Lit une section du rapport financier : ca, recouvrement, charges, tresorerie, conclusion, commerciaux, annee_precedente, ou commentaires_systeme (l\'analyse du système).',
-                'parameters' => ['type' => 'object', 'properties' => [
-                    'section' => ['type' => 'string', 'enum' => ['ca', 'recouvrement', 'charges', 'tresorerie', 'conclusion', 'commerciaux', 'annee_precedente', 'commentaires_systeme']],
-                    'exercice' => ['type' => 'integer', 'description' => 'Année ; par défaut l\'exercice en cours.'],
-                ], 'required' => ['section']]],
-            ['name' => 'ca_par_client', 'description' => 'Le chiffre d\'affaires par client, les plus gros d\'abord.',
-                'parameters' => ['type' => 'object', 'properties' => ['limite' => ['type' => 'integer'], 'exercice' => ['type' => 'integer']]]],
-            ['name' => 'factures_impayees', 'description' => 'Les factures impayées une à une (reste dû, dernier règlement), les plus grosses d\'abord ; filtre facultatif sur le nom du client.',
-                'parameters' => ['type' => 'object', 'properties' => ['client' => ['type' => 'string'], 'limite' => ['type' => 'integer']]]],
-            ['name' => 'lignes_de_charges', 'description' => 'Les lignes de charges comptées (source : caisse, saisie, suivi, fne), les plus grosses d\'abord ; filtres facultatifs sur la source et la nature.',
-                'parameters' => ['type' => 'object', 'properties' => ['source' => ['type' => 'string', 'enum' => ['caisse', 'saisie', 'suivi', 'fne']], 'nature' => ['type' => 'string'], 'limite' => ['type' => 'integer']]]],
-            ['name' => 'pieces_deposees', 'description' => 'Les pièces déposées dans le rapport (impôts, CNPS, salaires, récapitulatifs).',
-                'parameters' => ['type' => 'object', 'properties' => new \stdClass]],
-            ['name' => 'enregistrer_analyse', 'description' => 'Enregistre l\'analyse globale du rapport : elle s\'affiche dans l\'onglet Assistant IA et remplace la précédente.',
-                'parameters' => ['type' => 'object', 'properties' => ['titre' => ['type' => 'string'], 'contenu_markdown' => ['type' => 'string'], 'style' => $style], 'required' => ['titre', 'contenu_markdown']]],
-            ['name' => 'generer_document', 'description' => 'Produit un document (état, statistiques, note) imprimable en PDF ; rend le lien à donner à l\'utilisateur.',
-                'parameters' => ['type' => 'object', 'properties' => ['titre' => ['type' => 'string'], 'contenu_markdown' => ['type' => 'string'], 'style' => $style], 'required' => ['titre', 'contenu_markdown']]],
-            ['name' => 'deposer_piece', 'description' => 'Dépose une pièce (avis d\'impôt, cotisation CNPS, salaire…) dans le rapport, sans doublon. À n\'appeler qu\'après confirmation du montant par l\'utilisateur.',
-                'parameters' => ['type' => 'object', 'properties' => [
-                    'nature' => ['type' => 'string', 'enum' => ['impot', 'cnps', 'salaire', 'autre']],
-                    'statut' => ['type' => 'string', 'enum' => ['du', 'paye']],
-                    'date' => ['type' => 'string', 'description' => 'AAAA-MM-JJ'],
-                    'libelle' => ['type' => 'string'], 'reference' => ['type' => 'string'], 'tiers' => ['type' => 'string'],
-                    'montant' => ['type' => 'integer', 'description' => 'Entier, en francs'],
-                ], 'required' => ['nature', 'statut', 'libelle', 'montant']]],
-        ];
-    }
-
-    private function json(mixed $donnees): string
-    {
-        return (string) json_encode($donnees, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
-    }
-
-    /** @param  array<string, mixed>  $a */
-    private function executer(string $nom, array $a): string
-    {
-        // Lire le rapport, c'est avoir `rapport.voir` ; parler à l'assistant, `rapport.ia`.
-        abort_unless(HabilitationsDActions::accorde($this->compte, 'rapport', 'voir') && HabilitationsDActions::accorde($this->compte, 'rapport', 'ia'), 403);
-
-        $exercice = (int) ($a['exercice'] ?? $this->exercice) ?: $this->exercice;
-        $rapport = RapportFinancier::pour($this->compte, $exercice);
-
-        return match ($nom) {
-            'lire_rapport' => $this->json(match ($a['section'] ?? '') {
-                'ca' => $rapport->chiffreDAffaires(),
-                'recouvrement' => $rapport->recouvrement(),
-                'charges' => $rapport->charges(),
-                'tresorerie' => $rapport->tresorerie(),
-                'conclusion' => $rapport->conclusion(),
-                'commerciaux' => $rapport->commerciaux(),
-                'annee_precedente' => $rapport->anneePrecedente(),
-                'commentaires_systeme' => AssistantDuRapport::commentaires($rapport->tout()),
-                default => ['erreur' => 'Section inconnue.'],
-            }),
-            'ca_par_client' => $this->json($rapport->caParClient(min(max((int) ($a['limite'] ?? 15), 1), 50))),
-            'factures_impayees' => $this->json($rapport->impayesParFacture($a['client'] ?? null, min(max((int) ($a['limite'] ?? 25), 1), 60))),
-            'lignes_de_charges' => $this->json($rapport->lignesDeCharges($a['source'] ?? null, $a['nature'] ?? null, min(max((int) ($a['limite'] ?? 25), 1), 60))),
-            'pieces_deposees' => $this->json(\Modules\Noyau\Rapport\Modeles\PieceRapport::query()->where('exercice', $exercice)->latest('id')->limit(80)->get(['nature', 'statut', 'date_piece', 'libelle', 'reference', 'montant', 'compte'])),
-            'enregistrer_analyse' => $this->enregistrer('analyse', $a),
-            'generer_document' => $this->enregistrer('document', $a),
-            'deposer_piece' => $this->deposer($a),
-            default => 'Outil inconnu : '.$nom,
-        };
-    }
-
-    /** @param  array<string, mixed>  $a */
-    private function enregistrer(string $type, array $a): string
-    {
-        $titre = trim((string) ($a['titre'] ?? ''));
-        $contenu = trim((string) ($a['contenu_markdown'] ?? ''));
-
-        if ($titre === '' || $contenu === '') {
-            return 'Erreur : un titre et un contenu sont nécessaires.';
-        }
-
-        if ($type === 'analyse') {
-            self::revenirALEtat($this->exercice);
-        }
-
-        $production = ProductionIA::query()->create([
-            'entreprise_id' => $this->compte->entreprise_id, 'user_id' => $this->compte->id, 'usage' => 'rapport', 'type' => $type,
-            'exercice' => $this->exercice, 'titre' => mb_substr($titre, 0, 200), 'contenu' => $contenu,
-            'style' => json_encode(ProductionIA::styleValide(is_array($a['style'] ?? null) ? $a['style'] : [])),
-        ]);
-
-        return $type === 'analyse'
-            ? 'Analyse enregistrée : elle s\'affiche dans l\'onglet Assistant IA.'
-            : 'Document créé. Lien à donner à l\'utilisateur : '.route('rapport.document', $production->id).' (il s\'ouvre dans l\'application ; « Imprimer / PDF » l\'enregistre en PDF).';
-    }
-
-    /** @param  array<string, mixed>  $a */
-    private function deposer(array $a): string
-    {
-        if (! HabilitationsDActions::accorde($this->compte, 'rapport', 'deposer')) {
-            return 'Refusé : ce compte n\'a pas l\'habilitation de dépôt (rapport.deposer).';
-        }
-
-        $montant = \Modules\Noyau\Rapport\Support\LectureDesPieces::nombre($a['montant'] ?? null);
-
-        if ($montant === null || $montant <= 0) {
-            return 'Erreur : montant invalide.';
-        }
-
-        $bilan = DepotDeRapport::saisir([
-            'nature' => in_array($a['nature'] ?? '', ['impot', 'cnps', 'salaire', 'autre'], true) ? $a['nature'] : 'autre',
-            'statut' => ($a['statut'] ?? 'du') === 'paye' ? 'paye' : 'du',
-            'date' => \Modules\Noyau\Rapport\Support\LectureDesPieces::date($a['date'] ?? null),
-            'libelle' => mb_substr((string) ($a['libelle'] ?? 'Pièce'), 0, 200),
-            'tiers' => isset($a['tiers']) ? mb_substr((string) $a['tiers'], 0, 200) : null,
-            'reference' => isset($a['reference']) ? mb_substr((string) $a['reference'], 0, 80) : null,
-            'montant' => $montant,
-        ], $this->compte, $this->exercice);
-
-        return $bilan['doublons'] > 0
-            ? 'Cette pièce existait déjà : rien n\'a été recréé.'
-            : 'Pièce déposée'.($bilan['dejaDansLApplication'] > 0 ? ' (déjà comptée par la caisse ou la banque : gardée, non recomptée).' : '.');
     }
 }

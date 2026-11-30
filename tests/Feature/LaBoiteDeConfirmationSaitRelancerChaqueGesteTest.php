@@ -112,7 +112,6 @@ class LaBoiteDeConfirmationSaitRelancerChaqueGesteTest extends TestCase
             // Liaison MCP (30/11) : révoquer son jeton, retirer une autorisation OAuth.
             'Modules/Superviseur/resources/views/pilotage/liaison-mcp.blade.php' => 2,
             // « Revenir à l'état du système » retire l'analyse de l'IA ; `wire:confirm` jusqu'au 25/11.
-            'Modules/Superviseur/resources/views/pilotage/rapport.blade.php' => 1,
         ], $parFichier, implode("\n", [
             'La liste des gestes à confirmer a changé.',
             'Si c’est voulu, mettez ce tableau à jour — il est là pour que le changement se voie.',

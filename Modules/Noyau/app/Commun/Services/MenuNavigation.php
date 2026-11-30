@@ -408,8 +408,9 @@ class MenuNavigation
             $onglets[] = ['label' => 'Écritures comptables', 'groupe' => [
                 ['label' => 'Journal des écritures', 'route' => 'ecritures.index', 'actifPattern' => 'ecritures.index'],
                 ['label' => 'Paramétrage des comptes', 'route' => 'ecritures.parametrage'],
-                ...(AccesALaComptabilite::peut(auth()->user(), 'imputer_ia')
-                    ? [['label' => "Propositions de l'IA", 'route' => 'ecritures.imputations']] : []),
+                // L'Assistant IA (26/11) : discuter avec `imputer_ia`, confirmer les écritures avec `generer`.
+                ...(AccesALaComptabilite::peut(auth()->user(), 'imputer_ia') || AccesALaComptabilite::peut(auth()->user(), 'generer')
+                    ? [['label' => 'Assistant IA', 'route' => 'ecritures.assistant', 'actifPattern' => 'ecritures.assistant']] : []),
             ]];
         }
 
@@ -421,6 +422,11 @@ class MenuNavigation
         // La liaison MCP (30/11), à côté du Rapport : pour qui a `mcp.utiliser` — le gérant au départ.
         if (HabilitationsDActions::accorde(auth()->user(), 'mcp', 'utiliser')) {
             $onglets[] = ['label' => 'Liaison MCP', 'route' => 'liaison-mcp', 'actifPattern' => 'liaison-mcp'];
+        }
+
+        // Le module Assistant (26/11), à côté du Rapport : pour qui a `assistant.utiliser` (le gérant au départ).
+        if (HabilitationsDActions::accorde(auth()->user(), 'assistant', 'utiliser')) {
+            $onglets[] = ['label' => 'Assistant', 'route' => 'assistant', 'actifPattern' => 'assistant'];
         }
 
         return array_map(function ($onglet) {

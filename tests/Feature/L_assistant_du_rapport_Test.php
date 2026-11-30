@@ -108,7 +108,8 @@ class L_assistant_du_rapport_Test extends TestCase
         $ecran = Volt::actingAs($this->gerant)->test('pilotage.rapport')->set('exercice', 2026)->call('aller', 'ia');
         $ecran->assertSee('Analyse 2026')->assertSee('Rédigée par l\'assistant IA');
 
-        $ecran->call('revenirALEtat')->assertSee('Analyse du système')->assertDontSee('Analyse 2026');
+        // 26/11 : plus de wire:confirm, un premier clic demande, le second retire.
+        $ecran->call('demanderLeRetour')->call('revenirALEtat')->assertSee('Analyse du système')->assertDontSee('Analyse 2026');
         $this->assertSame(0, ProductionIA::query()->where('type', 'analyse')->count());
     }
 
