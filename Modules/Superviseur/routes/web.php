@@ -58,6 +58,13 @@ Route::middleware(['auth'])->group(function () {
     // Un document produit par l'assistant (imprimable en PDF) — habilitation `rapport.ia`, vérifiée à l'ouverture.
     Volt::route('/rapport/document/{production}', 'pilotage.rapport-document')->whereNumber('production')->name('rapport.document');
 
+    /*
+     * Liaison MCP — 30/11 : brancher Claude sur l'application (adresse du serveur, jeton personnel, mode
+     * d'emploi). Habilitation `mcp.utiliser` (le gérant au départ), vérifiée par le composant à
+     * l'ouverture et à chaque action ; aucun rôle à la route, comme le Rapport.
+     */
+    Volt::route('/liaison-mcp', 'pilotage.liaison-mcp')->name('liaison-mcp');
+
     Volt::route('/impayes/fusion-correction', 'pilotage.impayes-fusion')->name('impayes-fusion');
     Route::redirect('/impayes/fusion-des-clients', '/impayes/fusion-correction');
 });

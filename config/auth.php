@@ -42,6 +42,13 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Le jeton OAuth (Passport) du connecteur MCP de claude.ai — 30/11. Lu seulement par
+        // `AuthentifierLeConnecteurMcp`, sur la route du serveur MCP ; jamais par défaut.
+        'mcp-oauth' => [
+            'driver' => 'passport',
+            'provider' => 'users',
+        ],
     ],
 
     /*

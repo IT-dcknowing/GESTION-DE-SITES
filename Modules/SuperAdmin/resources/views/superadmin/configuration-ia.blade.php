@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\Noyau\Entreprises\Modeles\Entreprise;
 use Modules\Noyau\Entreprises\Support\HabilitationsDActions;
+use Modules\Noyau\Mcp\Modeles\JetonMcp;
+use Modules\Noyau\Mcp\Support\ConnecteurMcp;
 use Modules\SuperAdmin\Http\Controllers\ConfigurationIAController;
 
 use function Livewire\Volt\with;
@@ -30,43 +32,8 @@ with(function () {
     $entrepriseId = $entreprises->has($entrepriseId) ? $entrepriseId : (int) $entreprises->keys()->first();
 
     $roles = ConfigurationIAController::roles();
-    $gestes = [];
-
-    foreach (ConfigurationIAController::GESTES_IA as $geste => $libelle) {
-        [$domaine, $action] = explode('.', $geste, 2);
-
-        if (! HabilitationsDActions::existe($domaine, $action)) {
-            continue;
-        }
-
-        $lignes = HabilitationsDActions::lignes()->where('domaine', $domaine)->where('action', $action);
-        $decidees = HabilitationsDActions::lignesDeRolePour($lignes, $entrepriseId ?: null);
-        $defaut = HabilitationsDActions::DOMAINES[$domaine]['actions'][$action]['defaut'];
-        $parRole = [];
-
-        // Même lecture que `HabilitationsDActions::accorde()`, rôle par rôle, pour cette entreprise.
-        foreach ($roles as $role => $nom) {
-            $ligne = $decidees->get($role);
-            $aLeGeste = $ligne !== null
-                ? ($ligne->accorde || ($role === HabilitationsDActions::INAMOVIBLE && in_array($role, $defaut, true)))
-                : in_array($role, $defaut, true);
-
-            if ($aLeGeste || $ligne !== null) {
-                $parRole[] = [
-                    'role' => $role, 'nom' => $nom, 'a' => $aLeGeste,
-                    'origine' => $ligne === null ? 'par le code' : ($ligne->entreprise_id ? 'dans cette entreprise' : 'pour toutes les entreprises'),
-                    'ligne' => $ligne?->entreprise_id ? $ligne->id : null,
-                ];
-            }
-        }
-
-        $gestes[$geste] = [
-            'libelle' => $libelle,
-            'roles' => $parRole,
-            'comptes' => $lignes->whereNotNull('user_id')
-                ->filter(fn ($l) => (int) $l->utilisateur?->entreprise_id === $entrepriseId)->values(),
-        ];
-    }
+    // Même lecture que `HabilitationsDActions::accorde()`, rôle par rôle, pour cette entreprise.
+    $gestes = ConfigurationIAController::etatDesGestes(ConfigurationIAController::GESTES_IA, $entrepriseId, $roles);
 
     return [
         'configurations' => $configurations,
@@ -87,6 +54,21 @@ with(function () {
             : collect(),
         'gestes' => $gestes,
         'parEntrepriseDisponible' => SchemaDisponible::colonne('habilitations_actions', 'entreprise_id'),
+
+        // 5. Le connecteur MCP (30/11) — rien n'est lu tant que la migration du 30/11 n'est pas passée.
+        'mcpDisponible' => $mcp = ConnecteurMcp::disponible(),
+        'mcpOauth' => ConnecteurMcp::oauthDisponible(),
+        'mcpAdresse' => ConnecteurMcp::adresse(),
+        'mcpEntreprises' => $mcp
+            ? Entreprise::query()->orderBy('nom')->get(['id', 'nom', 'connecteur_mcp_actif'])
+                ->map(fn ($e) => ['id' => $e->id, 'nom' => $e->nom, 'actif' => (bool) $e->connecteur_mcp_actif,
+                    'jetons' => JetonMcp::query()->withoutGlobalScopes()->actifs()->where('entreprise_id', $e->id)->count()])
+            : collect(),
+        'mcpGestes' => ConfigurationIAController::etatDesGestes(ConfigurationIAController::GESTES_MCP, $entrepriseId, $roles),
+        'mcpJetons' => $mcp && $entrepriseId
+            ? JetonMcp::query()->withoutGlobalScopes()->actifs()->where('entreprise_id', $entrepriseId)->with('utilisateur:id,name,email')->latest('id')->get()
+            : collect(),
+        'mcpConnexions' => $mcp && $entrepriseId ? ConnecteurMcp::connexionsOAuth($entrepriseId) : collect(),
     ];
 });
 ?>
@@ -390,5 +372,178 @@ with(function () {
             <li>Une proposition ne change l'écriture qu'une fois validée par une personne.</li>
             <li>L'IA ne déclenche jamais de déversement vers COMPTAFLOW.</li>
         </ul>
+    </div>
+
+    {{-- ═══════════════ 5. Connecteur MCP (30/11) ═══════════════ --}}
+    <h3 class="ia-section" id="mcp">5. MCP — Claude branché sur l'application</h3>
+    <div class="carte" style="margin-bottom:16px;">
+        <p class="ia-aide">
+            Le connecteur MCP laisse Claude (Claude Code, Claude Desktop, claude.ai) <b>lire</b> l'application avec le compte de la personne,
+            dans son périmètre et selon ses habilitations ; il n'écrit rien. Adresse : <code>{{ $mcpAdresse }}</code>.
+            Chacun crée son jeton sur sa page <b>Liaison MCP</b> ; on ne voit ici que le nom et le début des jetons, jamais leur secret.
+            OAuth pour claude.ai : <b>{{ $mcpOauth ? 'servi' : 'non servi (clés Passport absentes, voir docs/MCP.md)' }}</b>.
+        </p>
+
+        @unless ($mcpDisponible)
+            <p style="margin:0;color:#B45309;font-size:13px;">La mise à jour du serveur n'est pas encore passée (migration du 30/11) : le connecteur est fermé partout.</p>
+        @else
+            {{-- Ouvert ou fermé, entreprise par entreprise. --}}
+            <div class="tableau-conteneur" style="margin-bottom:12px;">
+                <table class="tableau">
+                    <thead><tr><th>Entreprise</th><th>Connecteur</th><th>Jetons actifs</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach ($mcpEntreprises as $e)
+                            <tr>
+                                <td><b>{{ $e['nom'] }}</b></td>
+                                <td>@if ($e['actif']) <span class="ia-pastille actif">Activé</span> @else <span class="ia-pastille absent">Fermé</span> @endif</td>
+                                <td>{{ $e['jetons'] }}</td>
+                                <td>
+                                    <form method="POST" action="{{ route('super-admin.mcp.activer') }}" style="display:inline;">
+                                        @csrf
+                                        <input type="hidden" name="entreprise_id" value="{{ $e['id'] }}">
+                                        <input type="hidden" name="actif" value="{{ $e['actif'] ? 0 : 1 }}">
+                                        <button type="submit" class="bouton {{ $e['actif'] ? 'bouton-secondaire' : '' }}" style="padding:3px 10px;font-size:12px;"
+                                            @if ($e['actif']) data-confirmer="Fermer le connecteur MCP de {{ $e['nom'] }} ?" data-confirmer-detail="Tous ses jetons seront refusés tant qu'il restera fermé." @endif>
+                                            {{ $e['actif'] ? 'Désactiver' : 'Activer' }}
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+
+            @if ($entreprises->isNotEmpty())
+                <form method="GET" action="{{ route('super-admin.ia.configuration') }}#mcp" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px;">
+                    <div>
+                        <label class="ia-libelle" for="mcp-entreprise">Entreprise</label>
+                        <select id="mcp-entreprise" name="entreprise" class="champ" style="width:auto">
+                            @foreach ($entreprises as $id => $nom)
+                                <option value="{{ $id }}" @selected($id === $entrepriseId)>{{ $nom }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button type="submit" class="bouton bouton-secondaire">Afficher</button>
+                </form>
+
+                {{-- Les jetons actifs de l'entreprise choisie, et les connexions OAuth. --}}
+                <div class="tableau-conteneur" style="margin-bottom:12px;">
+                    <table class="tableau">
+                        <thead><tr><th>Jeton actif chez {{ $entreprises[$entrepriseId] }}</th><th>Compte</th><th>Créé</th><th>Expire</th><th>Dernier appel</th><th></th></tr></thead>
+                        <tbody>
+                            @forelse ($mcpJetons as $jeton)
+                                <tr>
+                                    <td><b>{{ $jeton->nom }}</b> <code style="font-size:11px;">{{ $jeton->prefixe }}…</code></td>
+                                    <td style="font-size:12px;">{{ $jeton->utilisateur?->name ?? 'Compte n° '.$jeton->user_id }}</td>
+                                    <td style="font-size:12px;">{{ $jeton->created_at?->format('d/m/Y') }}</td>
+                                    <td style="font-size:12px;">{{ $jeton->expire_le?->format('d/m/Y') ?? 'jamais' }}</td>
+                                    <td style="font-size:12px;">{{ $jeton->derniere_utilisation_le?->format('d/m/Y H:i') ?? '—' }}{{ $jeton->derniere_ip ? ' · '.$jeton->derniere_ip : '' }}</td>
+                                    <td>
+                                        <form method="POST" action="{{ route('super-admin.mcp.jetons.revoquer') }}" style="display:inline;">
+                                            @csrf
+                                            <input type="hidden" name="jeton" value="{{ $jeton->id }}">
+                                            <button type="submit" class="bouton bouton-secondaire" style="padding:2px 8px;font-size:11px;"
+                                                data-confirmer="Révoquer le jeton « {{ $jeton->nom }} » de {{ $jeton->utilisateur?->name }} ?" data-confirmer-ton="alerte">Révoquer</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6" style="color:#9A9DA5;font-size:12px;">Aucun jeton actif.</td></tr>
+                            @endforelse
+                            @foreach ($mcpConnexions as $c)
+                                <tr>
+                                    <td><b>OAuth · {{ $c->client }}</b></td>
+                                    <td style="font-size:12px;">{{ $c->nom_compte }}</td>
+                                    <td style="font-size:12px;">{{ \Illuminate\Support\Carbon::parse($c->depuis)->format('d/m/Y') }}</td>
+                                    <td style="font-size:12px;">{{ \Illuminate\Support\Carbon::parse($c->expire)->format('d/m/Y H:i') }}</td>
+                                    <td style="font-size:12px;">{{ \Illuminate\Support\Carbon::parse($c->dernier)->format('d/m/Y H:i') }}</td>
+                                    <td>
+                                        <form method="POST" action="{{ route('super-admin.mcp.oauth.revoquer') }}" style="display:inline;">
+                                            @csrf
+                                            <input type="hidden" name="compte" value="{{ $c->user_id }}">
+                                            <input type="hidden" name="client" value="{{ $c->client_id }}">
+                                            <button type="submit" class="bouton bouton-secondaire" style="padding:2px 8px;font-size:11px;"
+                                                data-confirmer="Couper la connexion OAuth « {{ $c->client }} » de {{ $c->nom_compte }} ?" data-confirmer-ton="alerte">Révoquer</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                {{-- Qui peut s'en servir : `mcp.utiliser`, le gérant au départ — même règle que la section 4. --}}
+                @foreach ($mcpGestes as $geste => $g)
+                    <p style="margin:0 0 6px;font-size:13px;"><b>{{ $g['libelle'] }}</b> <span style="font-size:11px;color:#9A9DA5;">{{ $geste }}</span> chez {{ $entreprises[$entrepriseId] }} :</p>
+                    <div style="font-size:12px;margin-bottom:10px;">
+                        @forelse ($g['roles'] as $r)
+                            <div style="{{ $r['a'] ? 'color:#0E7A54;font-weight:600;' : 'color:#C8102E;' }}">
+                                @if ($r['a']) {{ $r['nom'] }} @else <s>{{ $r['nom'] }}</s> — retiré @endif
+                                <span style="font-weight:400;color:#9A9DA5;">· {{ $r['origine'] }}</span>
+                                @if ($r['ligne'])
+                                    <form method="POST" action="{{ route('super-admin.ia.habilitations.effacer') }}" style="display:inline;">
+                                        @csrf
+                                        <input type="hidden" name="ligne" value="{{ $r['ligne'] }}">
+                                        <input type="hidden" name="entreprise" value="{{ $entrepriseId }}">
+                                        <input type="hidden" name="section" value="mcp">
+                                        <button type="submit" class="bouton bouton-secondaire" style="padding:2px 8px;font-size:11px;">Effacer</button>
+                                    </form>
+                                @endif
+                            </div>
+                        @empty
+                            <span style="color:#9A9DA5;">Aucun rôle</span>
+                        @endforelse
+                        @foreach ($g['comptes'] as $ligne)
+                            <div style="{{ $ligne->accorde ? 'color:#0E7A54;font-weight:600;' : 'color:#C8102E;' }}">
+                                {{ $ligne->utilisateur?->name ?? 'Compte n° '.$ligne->user_id }} · {{ $ligne->accorde ? 'accordé' : 'retiré' }}
+                                <form method="POST" action="{{ route('super-admin.ia.habilitations.effacer') }}" style="display:inline;">
+                                    @csrf
+                                    <input type="hidden" name="ligne" value="{{ $ligne->id }}">
+                                    <input type="hidden" name="entreprise" value="{{ $entrepriseId }}">
+                                    <input type="hidden" name="section" value="mcp">
+                                    <button type="submit" class="bouton bouton-secondaire" style="padding:2px 8px;font-size:11px;">Effacer</button>
+                                </form>
+                            </div>
+                        @endforeach
+                    </div>
+                @endforeach
+
+                <form method="POST" action="{{ route('super-admin.ia.habiliter') }}">
+                    @csrf
+                    <input type="hidden" name="entreprise_id" value="{{ $entrepriseId }}">
+                    <input type="hidden" name="section" value="mcp">
+                    <input type="hidden" name="gestes[]" value="mcp.utiliser">
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+                        <div>
+                            <label class="ia-libelle" for="mcp-sens">Connecteur MCP</label>
+                            <select id="mcp-sens" name="sens" class="champ" style="width:auto">
+                                <option value="accorder">Accorder</option>
+                                <option value="retirer">Retirer</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="ia-libelle"><input type="radio" name="beneficiaire" value="role" checked> À un rôle</label>
+                            <select name="role" class="champ" style="width:auto">
+                                <option value="">— rôle —</option>
+                                @foreach ($roles as $cle => $nom)
+                                    <option value="{{ $cle }}">{{ $nom }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div style="min-width:220px;">
+                            <label class="ia-libelle"><input type="radio" name="beneficiaire" value="compte"> Ou à un compte de {{ $entreprises[$entrepriseId] }}</label>
+                            <select name="compte" class="champ" style="width:auto;max-width:100%;">
+                                <option value="">— compte —</option>
+                                @foreach ($comptes as $c)
+                                    <option value="{{ $c->id }}">{{ $c->name }} — {{ $c->email }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <button type="submit" class="bouton">Enregistrer</button>
+                    </div>
+                </form>
+            @endif
+        @endunless
     </div>
 </div>

@@ -73,6 +73,13 @@ Route::middleware(['auth', 'role:super_admin'])
             ->name('ia.habiliter')->middleware('habilitation:maintenance');
         Route::post('/intelligence-artificielle/habilitations/effacer', [ConfigurationIAController::class, 'effacerHabilitation'])
             ->name('ia.habilitations.effacer')->middleware('habilitation:maintenance');
+        // 30/11 : le connecteur MCP (section 5 de la même page) — ouvert par entreprise, jetons révocables.
+        Route::post('/intelligence-artificielle/mcp/activer', [\Modules\SuperAdmin\Http\Controllers\ConnecteurMcpController::class, 'activer'])
+            ->name('mcp.activer')->middleware('habilitation:maintenance');
+        Route::post('/intelligence-artificielle/mcp/jetons/revoquer', [\Modules\SuperAdmin\Http\Controllers\ConnecteurMcpController::class, 'revoquerJeton'])
+            ->name('mcp.jetons.revoquer')->middleware('habilitation:maintenance');
+        Route::post('/intelligence-artificielle/mcp/oauth/revoquer', [\Modules\SuperAdmin\Http\Controllers\ConnecteurMcpController::class, 'revoquerOAuth'])
+            ->name('mcp.oauth.revoquer')->middleware('habilitation:maintenance');
         Route::post('/comptaflow/liaison', [\Modules\SuperAdmin\Http\Controllers\LiaisonComptaflowController::class, 'store'])
             ->name('comptaflow.liaison.store')->middleware('habilitation:maintenance');
         Route::post('/comptaflow/liaison/{liaison}/verifier', [\Modules\SuperAdmin\Http\Controllers\LiaisonComptaflowController::class, 'verifier'])

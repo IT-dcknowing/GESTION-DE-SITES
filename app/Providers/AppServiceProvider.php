@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Passport;
 use Modules\Noyau\Tracabilite\Ecouteurs\FermeLaSession;
 use Modules\Noyau\Tracabilite\Ecouteurs\OuvreLaSession;
 
@@ -18,7 +19,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Passport (30/11) ne sert que l'OAuth du connecteur MCP, par code d'autorisation. Le « device
+        // flow » ouvrirait des écrans /oauth/device sans vue ni usage : on ne les déclare pas.
+        if (class_exists(Passport::class)) {
+            Passport::$deviceCodeGrantEnabled = false;
+        }
     }
 
     /**
@@ -48,5 +53,18 @@ class AppServiceProvider extends ServiceProvider
          */
         Event::listen(Login::class, OuvreLaSession::class);
         Event::listen(Logout::class, FermeLaSession::class);
+
+        /*
+         * L'OAuth du connecteur MCP (claude.ai) — 30/11. L'écran « Autoriser » est le nôtre, en
+         * français, et dit si le compte pourra s'en servir. Un jeton d'accès vaut un jour, son jeton
+         * de rafraîchissement trente : claude.ai se rafraîchit seul, et une connexion oubliée
+         * s'éteint d'elle-même au bout d'un mois sans usage. La connexion à l'application reste
+         * celle de Fortify : Passport ne sert que /oauth/* et le garde `mcp-oauth`.
+         */
+        if (class_exists(Passport::class)) {
+            Passport::authorizationView('mcp.autoriser');
+            Passport::tokensExpireIn(now()->addDay());
+            Passport::refreshTokensExpireIn(now()->addDays(30));
+        }
     }
 }
